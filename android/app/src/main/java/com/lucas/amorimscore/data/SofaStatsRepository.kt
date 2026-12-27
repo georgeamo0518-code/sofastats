@@ -23,6 +23,22 @@ class SofaStatsRepository {
     fun getBasketballEvents(date: String): Map<String, Any> =
         get("/sport/basketball/scheduled-events/$date")
 
+    // Jogos do dia (futebol + basquete) — usado pela MainActivity
+    fun getEvents(date: String): Map<String, Any> {
+        val events = mutableListOf<Any>()
+        var lastError: Exception? = null
+        for (sport in listOf("football", "basketball")) {
+            try {
+                val raw = get("/sport/$sport/scheduled-events/$date")
+                (raw["events"] as? List<*>)?.let { events.addAll(it.filterNotNull()) }
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+        if (events.isEmpty() && lastError != null) throw lastError
+        return mapOf("events" to events)
+    }
+
     // Ao vivo
     fun getLiveBasketball(): Map<String, Any> = get("/sport/basketball/events/live")
     fun getLiveFootball(): Map<String, Any> = get("/sport/football/events/live")
