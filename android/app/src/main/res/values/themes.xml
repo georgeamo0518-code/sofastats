@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.AmorimScore" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">#0B1018</item>
+        <item name="android:statusBarColor">#0B1018</item>
+        <item name="android:navigationBarColor">#0B1018</item>
+        <item name="colorAccent">#FF7A1A</item>
+        <item name="android:colorAccent">#FF7A1A</item>
+    </style>
+</resources>
