@@ -2,7 +2,6 @@ package com.lucas.amorimscore.ui
 
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
-import androidx.fragment.app.Fragment
 import androidx.viewpager2.adapter.FragmentStateAdapter
 import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.tabs.TabLayout
@@ -39,19 +38,3 @@ class DetailActivity : AppCompatActivity() {
     }
 }
 
-class DetailPagerAdapter(
-    activity: AppCompatActivity,
-    private val eventId: Long,
-    private val homeId: Long,
-    private val awayId: Long
-) : FragmentStateAdapter(activity) {
-
-    override fun getItemCount(): Int = 4
-
-    override fun createFragment(position: Int): Fragment = when (position) {
-        0 -> SummaryFragment.newInstance(eventId)
-        1 -> StatsFragment.newInstance(eventId)
-        2 -> LineupsFragment.newInstance(eventId)
-        else -> H2HFragment.newInstance(homeId, awayId)
-    }
-}
