@@ -50,7 +50,7 @@ class AnalysisFragment : Fragment() {
         }
 
         addCard("Buscando dados...", "Aguarde...")
-        
+
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 if (sport == "football") {
@@ -62,7 +62,6 @@ class AnalysisFragment : Fragment() {
                         renderFootball(result, homeForm, awayForm)
                     }
                 } else {
-                    // NBA: Busca box score para pegar o primeiro jogador estatisticamente relevante (exemplo)
                     val lineups = repo.getEventLineups(eventId)
                     val players = parseNbaPlayers(lineups)
                     if (players.isEmpty()) {
@@ -101,7 +100,7 @@ class AnalysisFragment : Fragment() {
             "Pontos Projetados: ${fmt(p.projectedPoints)}\n" +
             "Rebotes Projetados: ${fmt(p.projectedRebounds)}\n" +
             "Assistências Projetadas: ${fmt(p.projectedAssists)}")
-        
+
         addCard("Médias Recentes",
             "Últimos 5 jogos: ${fmt(p.pointsAvg5)} pts\n" +
             "Últimos 10 jogos: ${fmt(p.pointsAvg10)} pts\n" +
@@ -125,15 +124,17 @@ class AnalysisFragment : Fragment() {
         val stats = raw["statistics"] as? List<*> ?: return out
         for (s in stats) {
             val sm = s as? Map<*, *> ?: continue
+            // O endpoint retorna { statistics: { points, rebounds, ... } }
+            val inner = (sm["statistics"] as? Map<*, *>) ?: sm
             out.add(NbaEngine.PlayerGame(
-                points = (sm["points"] as? Number)?.toInt() ?: 0,
-                rebounds = (sm["rebounds"] as? Number)?.toInt() ?: 0,
-                assists = (sm["assists"] as? Number)?.toInt() ?: 0,
-                threes = (sm["threePointsMade"] as? Number)?.toInt() ?: 0,
-                steals = (sm["steals"] as? Number)?.toInt() ?: 0,
-                blocks = (sm["blocks"] as? Number)?.toInt() ?: 0,
-                minutes = (sm["secondsPlayed"] as? Number)?.toDouble()?.div(60.0) ?: 0.0,
-                isHome = true // Simplificado
+                points = (inner["points"] as? Number)?.toInt() ?: 0,
+                rebounds = (inner["rebounds"] as? Number)?.toInt() ?: 0,
+                assists = (inner["assists"] as? Number)?.toInt() ?: 0,
+                threes = (inner["threePointsMade"] as? Number)?.toInt() ?: 0,
+                steals = (inner["steals"] as? Number)?.toInt() ?: 0,
+                blocks = (inner["blocks"] as? Number)?.toInt() ?: 0,
+                minutes = (inner["secondsPlayed"] as? Number)?.toDouble()?.div(60.0) ?: 0.0,
+                isHome = true
             ))
         }
         return out
