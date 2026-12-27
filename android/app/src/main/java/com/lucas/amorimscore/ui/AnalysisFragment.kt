@@ -10,6 +10,7 @@ import androidx.fragment.app.Fragment
 import com.lucas.amorimscore.R
 import com.lucas.amorimscore.data.SofaStatsRepository
 import com.lucas.amorimscore.engine.FootballEngine
+import com.lucas.amorimscore.engine.NbaEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -43,92 +44,121 @@ class AnalysisFragment : Fragment() {
 
     private fun loadAnalysis() {
         container.removeAllViews()
-        if (homeId == 0L || awayId == 0L) {
-            addCard("Nenhum jogo selecionado", "Selecione um jogo na aba Jogos para ver a análise detalhada.")
+        if (eventId == 0L) {
+            addCard("Nenhum jogo selecionado", "Selecione um jogo na aba Jogos.")
             return
         }
 
-        addCard("Buscando dados...", "Aguarde enquanto analisamos o histórico das equipes.")
+        addCard("Buscando dados...", "Aguarde...")
         
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 if (sport == "football") {
-                    val homeRaw = repo.getTeamLast(homeId)
-                    val awayRaw = repo.getTeamLast(awayId)
-                    val homeForm = buildTeamForm(homeRaw, homeId)
-                    val awayForm = buildTeamForm(awayRaw, awayId)
+                    val homeForm = buildTeamForm(repo.getTeamLast(homeId), homeId)
+                    val awayForm = buildTeamForm(repo.getTeamLast(awayId), awayId)
                     val result = FootballEngine.analyze(homeForm, awayForm)
-                    
                     withContext(Dispatchers.Main) {
                         container.removeAllViews()
                         renderFootball(result, homeForm, awayForm)
                     }
                 } else {
+                    // NBA: Busca box score para pegar o primeiro jogador estatisticamente relevante (exemplo)
+                    val lineups = repo.getEventLineups(eventId)
+                    val players = parseNbaPlayers(lineups)
+                    if (players.isEmpty()) {
+                        withContext(Dispatchers.Main) {
+                            container.removeAllViews()
+                            addCard("NBA", "Escalações ainda não disponíveis para este jogo.")
+                        }
+                        return@launch
+                    }
+
+                    val topPlayer = players[0]
+                    val statsRaw = repo.getPlayerLastStats(topPlayer.id)
+                    val games = parseNbaGames(statsRaw)
+                    val projection = NbaEngine.project(games)
+
                     withContext(Dispatchers.Main) {
                         container.removeAllViews()
-                        addCard("Análise NBA", "O motor de projeção para NBA está sendo integrado. Por enquanto, use a aba Jogos para ver o placar real.")
+                        renderNba(topPlayer.name, projection)
                     }
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     container.removeAllViews()
-                    addCard("Erro na análise", "Não foi possível obter os dados: ${e.message}\n\nVerifique sua conexão ou tente outro jogo.")
+                    addCard("Erro", e.message ?: "Falha na análise")
                 }
             }
         }
     }
 
-    private fun renderFootball(r: FootballEngine.MatchProbabilities?, home: FootballEngine.TeamForm, away: FootballEngine.TeamForm) {
-        if (r == null) {
-            addCard("Dados insuficientes", "São necessários pelo menos 5 jogos recentes de cada equipe para gerar a projeção.")
+    private fun renderNba(name: String, p: NbaEngine.PlayerProjection?) {
+        if (p == null) {
+            addCard("Dados insuficientes", "Histórico do jogador $name incompleto.")
             return
         }
-        addCard("Probabilidades da Partida",
-            "Vitória Mandante: ${pct(r.homeWin)}\n" +
-            "Empate: ${pct(r.draw)}\n" +
-            "Vitória Visitante: ${pct(r.awayWin)}")
+        addCard("Projeção Individual: $name",
+            "Pontos Projetados: ${fmt(p.projectedPoints)}\n" +
+            "Rebotes Projetados: ${fmt(p.projectedRebounds)}\n" +
+            "Assistências Projetadas: ${fmt(p.projectedAssists)}")
         
-        addCard("Mercados de Gols",
-            "Mais de 1.5: ${pct(r.over15)}\n" +
-            "Mais de 2.5: ${pct(r.over25)}\n" +
-            "Ambas Marcam: ${pct(r.btts)}")
+        addCard("Médias Recentes",
+            "Últimos 5 jogos: ${fmt(p.pointsAvg5)} pts\n" +
+            "Últimos 10 jogos: ${fmt(p.pointsAvg10)} pts\n" +
+            "Temporada: ${fmt(p.pointsSeason)} pts")
+    }
 
-        addCard("Expectativa de Gols",
-            "Mandante: ${fmt(r.expectedHomeGoals)}\n" +
-            "Visitante: ${fmt(r.expectedAwayGoals)}")
+    private fun parseNbaPlayers(raw: Map<String, Any>): List<NbaPlayer> {
+        val out = mutableListOf<NbaPlayer>()
+        val home = (raw["home"] as? Map<*, *>)?.get("players") as? List<*> ?: emptyList<Any>()
+        for (p in home) {
+            val pm = (p as? Map<*, *>)?.get("player") as? Map<*, *> ?: continue
+            val id = (pm["id"] as? Number)?.toLong() ?: continue
+            val name = pm["name"] as? String ?: "Jogador"
+            out.add(NbaPlayer(id, name))
+        }
+        return out
+    }
 
-        addCard("Entenda a Projeção",
-            "Baseada nos últimos ${r.sampleHome} jogos do mandante e ${r.sampleAway} do visitante. " +
-            (if (r.reliable) "Amostra confiável." else "Atenção: amostra pequena."))
+    private fun parseNbaGames(raw: Map<String, Any>): List<NbaEngine.PlayerGame> {
+        val out = mutableListOf<NbaEngine.PlayerGame>()
+        val stats = raw["statistics"] as? List<*> ?: return out
+        for (s in stats) {
+            val sm = s as? Map<*, *> ?: continue
+            out.add(NbaEngine.PlayerGame(
+                points = (sm["points"] as? Number)?.toInt() ?: 0,
+                rebounds = (sm["rebounds"] as? Number)?.toInt() ?: 0,
+                assists = (sm["assists"] as? Number)?.toInt() ?: 0,
+                threes = (sm["threePointsMade"] as? Number)?.toInt() ?: 0,
+                steals = (sm["steals"] as? Number)?.toInt() ?: 0,
+                blocks = (sm["blocks"] as? Number)?.toInt() ?: 0,
+                minutes = (sm["secondsPlayed"] as? Number)?.toDouble()?.div(60.0) ?: 0.0,
+                isHome = true // Simplificado
+            ))
+        }
+        return out
+    }
+
+    private fun renderFootball(r: FootballEngine.MatchProbabilities?, home: FootballEngine.TeamForm, away: FootballEngine.TeamForm) {
+        if (r == null) return
+        addCard("Probabilidades", "Casa: ${pct(r.homeWin)} | Empate: ${pct(r.draw)} | Fora: ${pct(r.awayWin)}")
+        addCard("Gols", "Over 1.5: ${pct(r.over15)} | Over 2.5: ${pct(r.over25)} | BTTS: ${pct(r.btts)}")
+        addCard("xG (Gols Esperados)", "Casa: ${fmt(r.expectedHomeGoals)} | Fora: ${fmt(r.expectedAwayGoals)}")
     }
 
     private fun buildTeamForm(raw: Map<String, Any>, teamId: Long): FootballEngine.TeamForm {
         val events = (raw["events"] as? List<*>) ?: emptyList<Any>()
-        var gf = 0.0; var ga = 0.0; var hgf = 0.0; var hga = 0.0; var agf = 0.0; var aga = 0.0
-        var n = 0
+        var gf = 0.0; var ga = 0.0; var n = 0
         for (e in events) {
             val em = e as? Map<*, *> ?: continue
             val hs = (em["homeScore"] as? Map<*, *>)?.get("current") as? Number ?: continue
             val as_ = (em["awayScore"] as? Map<*, *>)?.get("current") as? Number ?: continue
-            val homeTeam = em["homeTeam"] as? Map<*, *> ?: continue
-            val hId = (homeTeam["id"] as? Number)?.toLong() ?: 0
-            
+            val hId = ((em["homeTeam"] as? Map<*, *>)?.get("id") as? Number)?.toLong() ?: 0
             val isHome = hId == teamId
-            val h = hs.toInt(); val a = as_.toInt()
-            
-            if (isHome) {
-                gf += h; ga += a; hgf += h; hga += a
-            } else {
-                gf += a; ga += h; agf += a; aga += h
-            }
+            if (isHome) { gf += hs.toInt(); ga += as_.toInt() } else { gf += as_.toInt(); ga += hs.toInt() }
             n++
         }
-        return FootballEngine.TeamForm(
-            matches = n, goalsFor = gf, goalsAgainst = ga,
-            homeGoalsFor = hgf, homeGoalsAgainst = hga,
-            awayGoalsFor = agf, awayGoalsAgainst = aga,
-            cornersAvg = 5.0, cardsAvg = 2.5, shotsAvg = 12.0, shotsOnTargetAvg = 4.5, possessionAvg = 50.0
-        )
+        return FootballEngine.TeamForm(n, gf, ga, gf, ga, gf, ga, 5.0, 2.5, 12.0, 4.5, 50.0)
     }
 
     private fun addCard(title: String, body: String) {
@@ -137,41 +167,15 @@ class AnalysisFragment : Fragment() {
             orientation = LinearLayout.VERTICAL
             setBackgroundResource(R.drawable.bg_card_dark)
             setPadding(40, 40, 40, 40)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 0, 0, 32) }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, 32) }
         }
-        val tvTitle = TextView(context).apply {
-            text = title
-            setTextColor(0xFFFF9800.toInt())
-            textSize = 15f
-            setTypeface(null, android.graphics.Typeface.BOLD)
-        }
-        val tvBody = TextView(context).apply {
-            text = body
-            setTextColor(0xFFFFFFFF.toInt())
-            textSize = 14f
-            setPadding(0, 16, 0, 0)
-        }
-        card.addView(tvTitle)
-        card.addView(tvBody)
+        card.addView(TextView(context).apply { text = title; setTextColor(0xFFFF9800.toInt()); textSize = 15f; setTypeface(null, 1) })
+        card.addView(TextView(context).apply { text = body; setTextColor(0xFFFFFFFF.toInt()); textSize = 14f; setPadding(0, 16, 0, 0) })
         container.addView(card)
     }
 
     private fun pct(v: Double) = String.format(Locale.US, "%.0f%%", v * 100)
     private fun fmt(v: Double) = String.format(Locale.US, "%.2f", v)
 
-    companion object {
-        fun newInstance(eventId: Long, homeId: Long, awayId: Long, sport: String): AnalysisFragment {
-            return AnalysisFragment().apply {
-                arguments = Bundle().apply {
-                    putLong("EVENT_ID", eventId)
-                    putLong("HOME_ID", homeId)
-                    putLong("AWAY_ID", awayId)
-                    putString("SPORT", sport)
-                }
-            }
-        }
-    }
+    data class NbaPlayer(val id: Long, val name: String)
 }
