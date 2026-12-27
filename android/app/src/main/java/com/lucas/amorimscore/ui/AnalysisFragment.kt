@@ -64,18 +64,20 @@ class AnalysisFragment : Fragment() {
                 } else {
                     // NBA Flow
                     var players = parseNbaPlayers(repo.getEventLineups(eventId))
-                    
-                    // Se nao tem escalacao, tenta buscar os top players do evento
+                    var fromFallback = false
+
+                    // Fallback: se nao tem escalacao, pega jogadores do ultimo jogo de cada time
                     if (players.isEmpty()) {
-                        val eventData = repo.getEvent(eventId)
-                        // Simulação de busca por top players se a lineup falhar
-                        addCard("Aviso", "Escalações oficiais ainda não saíram. Tentando dados históricos...")
+                        fromFallback = true
+                        val homeLast = repo.getTeamLast(homeId)
+                        val awayLast = repo.getTeamLast(awayId)
+                        players = parsePlayersFromLastEvents(homeLast) + parsePlayersFromLastEvents(awayLast)
                     }
 
                     if (players.isEmpty()) {
                         withContext(Dispatchers.Main) {
                             container.removeAllViews()
-                            addCard("NBA", "Dados de jogadores indisponíveis para este jogo no momento.")
+                            addCard("NBA", "Escalações e histórico de jogadores indisponíveis para este jogo no momento.")
                         }
                         return@launch
                     }
@@ -87,6 +89,9 @@ class AnalysisFragment : Fragment() {
 
                     withContext(Dispatchers.Main) {
                         container.removeAllViews()
+                        if (fromFallback) {
+                            addCard("Aviso", "Escalações oficiais ainda não saíram. Usando último jogo dos times como base.")
+                        }
                         renderNba(topPlayer.name, projection)
                     }
                 }
@@ -119,12 +124,26 @@ class AnalysisFragment : Fragment() {
         val out = mutableListOf<NbaPlayer>()
         val home = (raw["home"] as? Map<*, *>)?.get("players") as? List<*> ?: emptyList<Any>()
         val away = (raw["away"] as? Map<*, *>)?.get("players") as? List<*> ?: emptyList<Any>()
-        
+
         for (p in (home + away)) {
             val pm = (p as? Map<*, *>)?.get("player") as? Map<*, *> ?: continue
             val id = (pm["id"] as? Number)?.toLong() ?: continue
             val name = pm["name"] as? String ?: "Jogador"
             out.add(NbaPlayer(id, name))
+        }
+        return out
+    }
+
+    // Fallback: extrai jogadores do ultimo evento de cada time (lineups do evento passado)
+    private fun parsePlayersFromLastEvents(raw: Map<String, Any>): List<NbaPlayer> {
+        val out = mutableListOf<NbaPlayer>()
+        val events = raw["events"] as? List<*> ?: return out
+        for (e in events) {
+            val em = e as? Map<*, *> ?: continue
+            val eid = (em["id"] as? Number)?.toLong() ?: continue
+            val lineups = try { repo.getEventLineups(eid) } catch (ex: Exception) { continue }
+            out.addAll(parseNbaPlayers(lineups))
+            if (out.isNotEmpty()) break
         }
         return out
     }
