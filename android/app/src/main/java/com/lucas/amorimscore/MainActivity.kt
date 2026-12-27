@@ -33,6 +33,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var toggleSport: MaterialButtonToggleGroup
     private var sport: String = "football"
     private var selectedMatch: Match? = null
+    private var selectedSport: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,7 +46,12 @@ class MainActivity : AppCompatActivity() {
 
         toggleSport.addOnButtonCheckedListener { _, checkedId, isChecked ->
             if (!isChecked) return@addOnButtonCheckedListener
-            sport = if (checkedId == R.id.btnNBA) "basketball" else "football"
+            val newSport = if (checkedId == R.id.btnNBA) "basketball" else "football"
+            if (newSport != sport) {
+                sport = newSport
+                selectedMatch = null
+                selectedSport = null
+            }
             showCurrentTab()
         }
 
@@ -87,10 +93,12 @@ class MainActivity : AppCompatActivity() {
         recycler.layoutManager = LinearLayoutManager(this)
         val adapter = MatchAdapter(emptyList()) { match ->
             selectedMatch = match
+            selectedSport = sport
             val intent = Intent(this, DetailActivity::class.java).apply {
                 putExtra("EVENT_ID", match.id)
                 putExtra("HOME_ID", match.homeId)
                 putExtra("AWAY_ID", match.awayId)
+                putExtra("SPORT", sport)
             }
             startActivity(intent)
         }
@@ -130,7 +138,7 @@ class MainActivity : AppCompatActivity() {
     private fun showAnalysis() {
         currentTab = R.id.nav_analysis
         val m = selectedMatch
-        val fragment: Fragment = if (m != null) {
+        val fragment: Fragment = if (m != null && selectedSport == sport) {
             AnalysisFragment.newInstance(m.id, m.homeId, m.awayId, sport)
         } else {
             AnalysisFragment.newInstance(0, 0, 0, sport)
