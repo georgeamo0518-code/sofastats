@@ -124,7 +124,6 @@ class AnalysisFragment : Fragment() {
         val stats = raw["statistics"] as? List<*> ?: return out
         for (s in stats) {
             val sm = s as? Map<*, *> ?: continue
-            // O endpoint retorna { statistics: { points, rebounds, ... } }
             val inner = (sm["statistics"] as? Map<*, *>) ?: sm
             out.add(NbaEngine.PlayerGame(
                 points = (inner["points"] as? Number)?.toInt() ?: 0,
@@ -179,4 +178,17 @@ class AnalysisFragment : Fragment() {
     private fun fmt(v: Double) = String.format(Locale.US, "%.2f", v)
 
     data class NbaPlayer(val id: Long, val name: String)
+
+    companion object {
+        fun newInstance(eventId: Long, homeId: Long, awayId: Long, sport: String): AnalysisFragment {
+            return AnalysisFragment().apply {
+                arguments = Bundle().apply {
+                    putLong("EVENT_ID", eventId)
+                    putLong("HOME_ID", homeId)
+                    putLong("AWAY_ID", awayId)
+                    putString("SPORT", sport)
+                }
+            }
+        }
+    }
 }
