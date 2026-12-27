@@ -1,6 +1,6 @@
 /**
- * analytics.js — Motor de análise do Amorim Score
- * Responsável por transformar estatísticas brutas em decisões de aposta.
+ * analytics.js — Motor de análise Amorim Score
+ * Inspirado em lógica H2H profissional para futebol.
  */
 (function (root, factory) {
   const api = factory();
@@ -10,54 +10,32 @@
   'use strict';
 
   return {
-    /**
-     * Probabilidade ajustada (Beta-Binomial).
-     * Evita que 2/2 jogos vire 100% de probabilidade.
-     */
-    probAjustada: (acertos, total, taxaBase = 0.5, forca = 8) => {
-      if (total === 0) return taxaBase;
-      const alpha = taxaBase * forca;
-      const beta = (1 - taxaBase) * forca;
-      return (acertos + alpha) / (total + alpha + beta);
+    // Calcula Probabilidade baseada em frequência H2H
+    calcularProbH2H: (eventos, total) => {
+      if (total === 0) return 0.5;
+      // Aplica suavização de Laplace para evitar 0% ou 100%
+      return (eventos + 1) / (total + 2);
     },
 
-    /**
-     * Calcula o Valor Esperado (EV).
-     * EV = (Probabilidade * Odd) - 1
-     */
-    calcularEV: (prob, odd) => (prob * odd) - 1,
-
-    /**
-     * Intervalo de Confiança de Wilson (95%).
-     * Essencial para saber se a amostra é confiável.
-     */
-    intervaloConfianca: (k, n) => {
-      if (n === 0) return { min: 0, max: 1 };
-      const z = 1.96;
-      const p = k / n;
-      const denom = 1 + z * z / n;
-      const centro = (p + z * z / (2 * n)) / denom;
-      const erro = z / denom * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n));
-      return { min: Math.max(0, centro - erro), max: Math.min(1, centro + erro) };
+    // Identifica Valor (CLV) comparando com a Odd da Bet365/Pinnacle
+    identificarValor: (probCalculada, oddMercado) => {
+      const probMercado = 1 / oddMercado;
+      return probCalculada > probMercado ? (probCalculada * oddMercado) - 1 : 0;
     },
 
-    /**
-     * Modelo de Poisson para mercados de Gols/Escanteios.
-     */
-    poisson: (lambda, k) => {
-      const f = (n) => (n <= 1 ? 1 : n * f(n - 1));
-      return (Math.pow(lambda, k) * Math.exp(-lambda)) / f(k);
+    // Lógica para mercado de Ambas Marcam (BTTS)
+    analisarBTTS: (h2hMatches) => {
+      const bttsSim = h2hMatches.filter(m => m.homeScore > 0 && m.awayScore > 0).length;
+      return (bttsSim / h2hMatches.length) || 0;
     },
 
-    /**
-     * Probabilidade de 'Mais de X' usando Poisson.
-     */
-    probOver: (lambda, linha) => {
-      let probUnder = 0;
-      for (let i = 0; i <= Math.floor(linha); i++) {
-        probUnder += (Math.pow(lambda, i) * Math.exp(-lambda)) / [1, 1, 2, 6, 24, 120, 720, 5040, 40320][i]; // Fatorial rápido até 8
-      }
-      return 1 - probUnder;
-    }
+    // Lógica para Over 2.5 Gols
+    analisarOver25: (h2hMatches) => {
+      const over25 = h2hMatches.filter(m => (m.homeScore + m.awayScore) > 2.5).length;
+      return (over25 / h2hMatches.length) || 0;
+    },
+
+    // Odd Justa (Fair Price)
+    oddJusta: (prob) => prob > 0 ? 1 / prob : 0
   };
 });
