@@ -1,78 +1,70 @@
 package com.lucas.amorimscore.data
 
-import android.util.LruCache
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
 
-/**
- * Camada única de acesso ao SofaStats.
- * Regra de ouro: nunca inventa estatística. Se a API não retorna, o campo some.
- * Cache curto para não abusar da API pública não-oficial.
- */
 class SofaStatsRepository {
 
-    private val statsCache = LruCache<Long, Map<String, Any>>(50)
-    private val standingsCache = LruCache<String, Map<String, Any>>(20)
-    private val lineupsCache = LruCache<Long, Map<String, Any>>(30)
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .build()
 
-    suspend fun getStatistics(eventId: Long, forceRefresh: Boolean = false): Map<String, Any> =
-        withContext(Dispatchers.IO) {
-            if (!forceRefresh) statsCache.get(eventId)?.let { return@withContext it }
-            val data = SofaApi.service.eventStatistics(eventId)
-            statsCache.put(eventId, data)
-            data
+    private val BASE = "https://api.sofascore.com/api/v1"
+
+    fun getEvents(date: String): Map<String, Any> =
+        get("$BASE/sport/football/scheduled-events/$date")
+
+    fun getEvent(eventId: Long): Map<String, Any> =
+        get("$BASE/event/$eventId")
+
+    fun getStatistics(eventId: Long): Map<String, Any> =
+        get("$BASE/event/$eventId/statistics")
+
+    fun getLineups(eventId: Long): Map<String, Any> =
+        get("$BASE/event/$eventId/lineups")
+
+    fun getIncidents(eventId: Long): Map<String, Any> =
+        get("$BASE/event/$eventId/incidents")
+
+    fun getH2H(homeId: Long, awayId: Long): Map<String, Any> =
+        get("$BASE/team/$homeId/events/last/0")
+
+    private fun get(url: String): Map<String, Any> {
+        val req = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0").build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
+            val body = resp.body?.string() ?: "{}"
+            return jsonToMap(JSONObject(body))
         }
+    }
 
-    suspend fun getLineups(eventId: Long): Map<String, Any> =
-        withContext(Dispatchers.IO) {
-            lineupsCache.get(eventId)?.let { return@withContext it }
-            val data = SofaApi.service.eventLineups(eventId)
-            lineupsCache.put(eventId, data)
-            data
-        }
-
-    suspend fun getStandings(tournamentId: Long, seasonId: Long): Map<String, Any> =
-        withContext(Dispatchers.IO) {
-            val key = "$tournamentId-$seasonId"
-            standingsCache.get(key)?.let { return@withContext it }
-            val data = SofaApi.service.standings(tournamentId, seasonId)
-            standingsCache.put(key, data)
-            data
-        }
-
-    suspend fun getH2H(eventId: Long): Map<String, Any> =
-        withContext(Dispatchers.IO) { SofaApi.service.eventH2H(eventId) }
-
-    suspend fun getLive(sport: String): Map<String, Any> =
-        withContext(Dispatchers.IO) { SofaApi.service.liveEvents(sport) }
-
-    suspend fun getScheduled(sport: String, date: String): Map<String, Any> =
-        withContext(Dispatchers.IO) { SofaApi.service.scheduledEvents(sport, date) }
-
-    suspend fun search(query: String): Map<String, Any> =
-        withContext(Dispatchers.IO) { SofaApi.service.search(query) }
-
-    /**
-     * Extrai apenas estatísticas que a API realmente retornou.
-     * Se uma chave não existir no payload, ela não entra na lista.
-     */
-    fun parseStats(raw: Map<String, Any>): List<StatPair> {
-        val out = mutableListOf<StatPair>()
-        val groups = raw["statistics"] as? List<*> ?: return emptyList()
-        for (g in groups) {
-            val groupMap = g as? Map<*, *> ?: continue
-            val items = groupMap["statisticsItems"] as? List<*> ?: continue
-            for (item in items) {
-                val m = item as? Map<*, *> ?: continue
-                val name = m["name"] as? String ?: continue
-                val home = m["home"]?.toString() ?: continue
-                val away = m["away"]?.toString() ?: continue
-                if (home.isBlank() && away.isBlank()) continue
-                out.add(StatPair(name, home, away))
+    private fun jsonToMap(jo: JSONObject): Map<String, Any> {
+        val map = mutableMapOf<String, Any>()
+        val keys = jo.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            map[k] = when (val v = jo.get(k)) {
+                is JSONObject -> jsonToMap(v)
+                is JSONArray -> jsonArrayToList(v)
+                else -> v
             }
         }
-        return out
+        return map
+    }
+
+    private fun jsonArrayToList(arr: JSONArray): List<Any> {
+        val list = mutableListOf<Any>()
+        for (i in 0 until arr.length()) {
+            list.add(when (val v = arr.get(i)) {
+                is JSONObject -> jsonToMap(v)
+                is JSONArray -> jsonArrayToList(v)
+                else -> v
+            })
+        }
+        return list
     }
 }
-
-data class StatPair(val name: String, val home: String, val away: String)
