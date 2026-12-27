@@ -15,6 +15,8 @@ class SofaStatsRepository {
 
     private val BASE = "https://api.sofascore.com/api/v1"
 
+    private val UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+
     fun getEvents(date: String): Map<String, Any> =
         get("$BASE/sport/football/scheduled-events/$date")
 
@@ -34,7 +36,12 @@ class SofaStatsRepository {
         get("$BASE/team/$homeId/events/last/0")
 
     private fun get(url: String): Map<String, Any> {
-        val req = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0").build()
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", UA)
+            .header("Accept", "application/json")
+            .header("Referer", "https://www.sofascore.com/")
+            .build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
             val body = resp.body?.string() ?: "{}"
