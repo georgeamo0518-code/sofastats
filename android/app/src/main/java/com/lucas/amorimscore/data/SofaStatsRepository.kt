@@ -32,7 +32,10 @@ class SofaStatsRepository {
     fun getStatistics(eventId: Long): Map<String, Any> = get("/event/$eventId/statistics")
     fun getLineups(eventId: Long): Map<String, Any> = get("/event/$eventId/lineups")
     fun getIncidents(eventId: Long): Map<String, Any> = get("/event/$eventId/incidents")
-    fun getH2H(eventId: Long): Map<String, Any> = get("/event/$eventId/h2h")
+
+    // H2H: usado pelo H2HFragment (homeId, awayId)
+    fun getH2H(homeId: Long, awayId: Long): Map<String, Any> =
+        get("/team/$homeId/events/last/0")
 
     // Time
     fun getTeamLast(teamId: Long): Map<String, Any> = get("/team/$teamId/events/last/0")
