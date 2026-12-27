@@ -4,12 +4,16 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
-import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.button.MaterialButtonToggleGroup
 import com.lucas.amorimscore.data.SofaStatsRepository
+import com.lucas.amorimscore.ui.AnalysisFragment
 import com.lucas.amorimscore.ui.DetailActivity
 import com.lucas.amorimscore.ui.Match
 import com.lucas.amorimscore.ui.MatchAdapter
@@ -24,15 +28,10 @@ import java.util.Locale
 class MainActivity : AppCompatActivity() {
 
     private lateinit var repo: SofaStatsRepository
-    private lateinit var recycler: RecyclerView
-    private lateinit var adapter: MatchAdapter
-    private lateinit var tvStatus: TextView
-    private lateinit var btnRetry: Button
-    private lateinit var pageToday: View
-    private lateinit var pageLab: View
-    private lateinit var pageEv: View
-    private lateinit var tvLabTitle: TextView
-    private lateinit var tvLabResult: TextView
+    private lateinit var container: View
+    private lateinit var bottomNav: BottomNavigationView
+    private lateinit var toggleSport: MaterialButtonToggleGroup
+    private var sport: String = "football"
     private var selectedMatch: Match? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -40,17 +39,53 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         repo = SofaStatsRepository()
-        recycler = findViewById(R.id.recyclerMatches)
-        tvStatus = findViewById(R.id.tvStatus)
-        btnRetry = findViewById(R.id.btnRetry)
-        pageToday = findViewById(R.id.pageToday)
-        pageLab = findViewById(R.id.pageLab)
-        pageEv = findViewById(R.id.pageEv)
-        tvLabTitle = findViewById(R.id.tvLabTitle)
-        tvLabResult = findViewById(R.id.tvLabResult)
+        container = findViewById(R.id.container)
+        bottomNav = findViewById(R.id.bottom_navigation)
+        toggleSport = findViewById(R.id.toggleSport)
+
+        toggleSport.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            sport = if (checkedId == R.id.btnNBA) "basketball" else "football"
+            showCurrentTab()
+        }
+
+        bottomNav.setOnItemSelectedListener { item ->
+            when (item.itemId) {
+                R.id.nav_matches -> { showMatches(); true }
+                R.id.nav_analysis -> { showAnalysis(); true }
+                R.id.nav_favorites -> { showPlaceholder("Favoritos", "Seus jogos e jogadores favoritos aparecerão aqui."); true }
+                R.id.nav_reports -> { showPlaceholder("Relatórios", "O histórico de precisão das projeções aparecerá aqui."); true }
+                else -> false
+            }
+        }
+
+        bottomNav.selectedItemId = R.id.nav_matches
+        showMatches()
+    }
+
+    private var currentTab = R.id.nav_matches
+
+    private fun showCurrentTab() {
+        when (currentTab) {
+            R.id.nav_matches -> showMatches()
+            R.id.nav_analysis -> showAnalysis()
+            R.id.nav_favorites -> showPlaceholder("Favoritos", "Seus jogos e jogadores favoritos aparecerão aqui.")
+            R.id.nav_reports -> showPlaceholder("Relatórios", "O histórico de precisão das projeções aparecerá aqui.")
+        }
+    }
+
+    private fun showMatches() {
+        currentTab = R.id.nav_matches
+        val view = layoutInflater.inflate(R.layout.fragment_matches, container as android.view.ViewGroup, false)
+        (container as android.view.ViewGroup).removeAllViews()
+        (container as android.view.ViewGroup).addView(view)
+
+        val recycler = view.findViewById<RecyclerView>(R.id.recyclerMatches)
+        val tvStatus = view.findViewById<TextView>(R.id.tvStatus)
+        val btnRetry = view.findViewById<Button>(R.id.btnRetry)
 
         recycler.layoutManager = LinearLayoutManager(this)
-        adapter = MatchAdapter(emptyList()) { match ->
+        val adapter = MatchAdapter(emptyList()) { match ->
             selectedMatch = match
             val intent = Intent(this, DetailActivity::class.java).apply {
                 putExtra("EVENT_ID", match.id)
@@ -60,38 +95,22 @@ class MainActivity : AppCompatActivity() {
             startActivity(intent)
         }
         recycler.adapter = adapter
-
-        findViewById<Button>(R.id.tabToday).setOnClickListener { showTab(0) }
-        findViewById<Button>(R.id.tabLab).setOnClickListener { showTab(1) }
-        findViewById<Button>(R.id.tabEv).setOnClickListener { showTab(2) }
-        btnRetry.setOnClickListener { load() }
-
-        findViewById<Button>(R.id.btnLabRun).setOnClickListener { runLab() }
-        findViewById<Button>(R.id.btnCalcEv).setOnClickListener { calcEv() }
-
-        showTab(0)
-        load()
+        btnRetry.setOnClickListener { loadMatches(adapter, tvStatus, btnRetry) }
+        loadMatches(adapter, tvStatus, btnRetry)
     }
 
-    private fun showTab(index: Int) {
-        pageToday.visibility = if (index == 0) View.VISIBLE else View.GONE
-        pageLab.visibility = if (index == 1) View.VISIBLE else View.GONE
-        pageEv.visibility = if (index == 2) View.VISIBLE else View.GONE
-    }
-
-    private fun load() {
+    private fun loadMatches(adapter: MatchAdapter, tvStatus: TextView, btnRetry: Button) {
         tvStatus.text = "Carregando jogos…"
         tvStatus.visibility = View.VISIBLE
         btnRetry.visibility = View.GONE
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val today = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-                val football = parseMatches(repo.getFootballEvents(today))
-                val basketball = parseMatches(repo.getBasketballEvents(today))
-                val all = football + basketball
+                val raw = if (sport == "basketball") repo.getBasketballEvents(today) else repo.getFootballEvents(today)
+                val matches = parseMatches(raw)
                 withContext(Dispatchers.Main) {
-                    adapter.update(all)
-                    if (all.isEmpty()) {
+                    adapter.update(matches)
+                    if (matches.isEmpty()) {
                         tvStatus.text = "Nenhum jogo encontrado hoje."
                         tvStatus.visibility = View.VISIBLE
                     } else {
@@ -99,7 +118,6 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             } catch (e: Exception) {
-                e.printStackTrace()
                 withContext(Dispatchers.Main) {
                     tvStatus.text = "Erro: ${e.message}"
                     tvStatus.visibility = View.VISIBLE
@@ -109,74 +127,42 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun runLab() {
+    private fun showAnalysis() {
+        currentTab = R.id.nav_analysis
         val m = selectedMatch
-        if (m == null) {
-            tvLabResult.text = "Toque em um jogo na aba Hoje primeiro."
-            return
+        val fragment: Fragment = if (m != null) {
+            AnalysisFragment.newInstance(m.id, m.homeId, m.awayId, sport)
+        } else {
+            AnalysisFragment.newInstance(0, 0, 0, sport)
         }
-        tvLabTitle.text = "${m.home} x ${m.away}"
-        tvLabResult.text = "Analisando últimos 10 jogos..."
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val homeLast = repo.getTeamLast(m.homeId)
-                val awayLast = repo.getTeamLast(m.awayId)
-                val homeEvents = (homeLast["events"] as? List<*>) ?: emptyList<Any>()
-                val awayEvents = (awayLast["events"] as? List<*>) ?: emptyList<Any>()
-                val text = buildLabText(m, homeEvents, awayEvents)
-                withContext(Dispatchers.Main) { tvLabResult.text = text }
-            } catch (e: Exception) {
-                e.printStackTrace()
-                withContext(Dispatchers.Main) { tvLabResult.text = "Erro: ${e.message}" }
-            }
-        }
+        supportFragmentManager.beginTransaction()
+            .replace(R.id.container, fragment)
+            .commit()
     }
 
-    private fun buildLabText(m: Match, homeEvents: List<*>, awayEvents: List<*>): String {
-        val sb = StringBuilder()
-        sb.append("Amostra: últimos ${homeEvents.size} jogos do mandante e ${awayEvents.size} do visitante\n\n")
-        sb.append("Frequência por linha (últimos jogos)\n")
-        sb.append("Mercado: total de gols do jogo\n")
-        val lines = listOf(1.5, 2.5, 3.5)
-        for (line in lines) {
-            val overHome = countOver(homeEvents, line)
-            val overAway = countOver(awayEvents, line)
-            val n = homeEvents.size + awayEvents.size
-            val over = overHome + overAway
-            val pct = if (n > 0) (over * 100 / n) else 0
-            sb.append("Over ${line}: ${over}/${n} (${pct}%)\n")
+    private fun showPlaceholder(title: String, body: String) {
+        currentTab = R.id.nav_matches
+        val view = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 48, 48, 48)
+            setBackgroundColor(0xFF0b1018.toInt())
         }
-        return sb.toString()
-    }
-
-    private fun countOver(events: List<*>, line: Double): Int {
-        var count = 0
-        for (e in events) {
-            val em = e as? Map<*, *> ?: continue
-            val hs = (em["homeScore"] as? Map<*, *>)?.get("current") as? Number ?: continue
-            val as_ = (em["awayScore"] as? Map<*, *>)?.get("current") as? Number ?: continue
-            val total = hs.toInt() + as_.toInt()
-            if (total > line) count++
+        val tvTitle = TextView(this).apply {
+            text = title
+            setTextColor(0xFFFF9800.toInt())
+            textSize = 20f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
-        return count
-    }
-
-    private fun calcEv() {
-        val oddsStr = findViewById<EditText>(R.id.etOdds).text.toString().replace(',', '.')
-        val probStr = findViewById<EditText>(R.id.etProb).text.toString().replace(',', '.')
-        val odds = oddsStr.toDoubleOrNull()
-        val prob = probStr.toDoubleOrNull()
-        val result = findViewById<TextView>(R.id.tvEvResult)
-        if (odds == null || prob == null || odds <= 1.0 || prob <= 0.0 || prob > 100.0) {
-            result.text = "Informe valores válidos."
-            return
+        val tvBody = TextView(this).apply {
+            text = body
+            setTextColor(0xFF9AA7B8.toInt())
+            textSize = 14f
+            setPadding(0, 16, 0, 0)
         }
-        val p = prob / 100.0
-        val implied = 1.0 / odds
-        val ev = (p * odds) - 1.0
-        result.text = "Implícita: ${String.format(Locale.US, "%.1f", implied * 100)}%\n" +
-            "Sua estimativa: ${String.format(Locale.US, "%.1f", prob)}%\n" +
-            "EV: ${String.format(Locale.US, "%+.1f", ev * 100)}%"
+        view.addView(tvTitle)
+        view.addView(tvBody)
+        (container as android.view.ViewGroup).removeAllViews()
+        (container as android.view.ViewGroup).addView(view)
     }
 
     private fun parseMatches(raw: Map<String, Any>): List<Match> {
