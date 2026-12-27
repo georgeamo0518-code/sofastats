@@ -17,7 +17,10 @@ class SofaStatsRepository {
     private val UA = "SofaScore/25.1.0 (Android)"
 
     private val NBA_ID = 132L
-    private val FOOTBALL_LEAGUES = listOf(325L, 373L, 384L, 480L, 17L, 8L, 35L, 23L, 34L, 238L, 37L, 7L, 679L, 17015L, 52L, 36L, 155L, 242L, 955L)
+    private val FOOTBALL_LEAGUES = listOf(
+        325L, 373L, 384L, 480L, 17L, 8L, 35L, 23L, 34L, 238L, 37L, 7L,
+        679L, 17015L, 52L, 36L, 155L, 242L, 955L
+    )
 
     private fun leagueEvents(leagueIds: List<Long>, date: String): Map<String, Any> {
         val events = mutableListOf<Any>()
@@ -39,14 +42,42 @@ class SofaStatsRepository {
         return mapOf("events" to events)
     }
 
-    fun getFootballEvents(date: String) = leagueEvents(FOOTBALL_LEAGUES, date)
-    fun getBasketballEvents(date: String) = leagueEvents(listOf(NBA_ID), date)
+    // Jogos do dia
+    fun getFootballEvents(date: String): Map<String, Any> = leagueEvents(FOOTBALL_LEAGUES, date)
+    fun getBasketballEvents(date: String): Map<String, Any> = leagueEvents(listOf(NBA_ID), date)
+    fun getEvents(date: String): Map<String, Any> = leagueEvents(listOf(NBA_ID) + FOOTBALL_LEAGUES, date)
 
-    fun getTeamLast(teamId: Long) = get("/team/$teamId/events/last/0")
-    
-    // Novos endpoints para NBA
-    fun getEventLineups(eventId: Long) = get("/event/$eventId/lineups")
-    fun getPlayerLastStats(playerId: Long) = get("/player/$playerId/statistics/last/0")
+    // Ao vivo
+    fun getLiveBasketball(): Map<String, Any> = get("/sport/basketball/events/live")
+    fun getLiveFootball(): Map<String, Any> = get("/sport/football/events/live")
+
+    // Partida
+    fun getEvent(eventId: Long): Map<String, Any> = get("/event/$eventId")
+    fun getStatistics(eventId: Long): Map<String, Any> = get("/event/$eventId/statistics")
+    fun getLineups(eventId: Long): Map<String, Any> = get("/event/$eventId/lineups")
+    fun getIncidents(eventId: Long): Map<String, Any> = get("/event/$eventId/incidents")
+
+    // H2H
+    fun getH2H(homeId: Long, awayId: Long): Map<String, Any> = get("/team/$homeId/events/last/0")
+
+    // Time
+    fun getTeamLast(teamId: Long): Map<String, Any> = get("/team/$teamId/events/last/0")
+    fun getTeamNext(teamId: Long): Map<String, Any> = get("/team/$teamId/events/next/0")
+
+    // Classificação e busca
+    fun getStandings(tournamentId: Long, seasonId: Long): Map<String, Any> =
+        get("/unique-tournament/$tournamentId/season/$seasonId/standings/total")
+
+    fun search(term: String): Map<String, Any> =
+        get("/search/all?q=${java.net.URLEncoder.encode(term, "UTF-8")}")
+
+    // Imagens
+    fun teamImageUrl(teamId: Long) = "$BASE/team/$teamId/image"
+    fun playerImageUrl(playerId: Long) = "$BASE/player/$playerId/image"
+
+    // NBA
+    fun getEventLineups(eventId: Long): Map<String, Any> = get("/event/$eventId/lineups")
+    fun getPlayerLastStats(playerId: Long): Map<String, Any> = get("/player/$playerId/statistics/last/0")
 
     private fun get(path: String): Map<String, Any> {
         val req = Request.Builder()
