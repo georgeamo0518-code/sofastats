@@ -43,54 +43,63 @@ class AnalysisFragment : Fragment() {
 
     private fun loadAnalysis() {
         container.removeAllViews()
-        addCard("Carregando análise...", "")
+        if (homeId == 0L || awayId == 0L) {
+            addCard("Nenhum jogo selecionado", "Selecione um jogo na aba Jogos para ver a análise detalhada.")
+            return
+        }
+
+        addCard("Buscando dados...", "Aguarde enquanto analisamos o histórico das equipes.")
+        
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                if (sport == "football" && homeId > 0 && awayId > 0) {
-                    val home = buildTeamForm(repo.getTeamLast(homeId), homeId)
-                    val away = buildTeamForm(repo.getTeamLast(awayId), awayId)
-                    val result = FootballEngine.analyze(home, away)
-                    withContext(Dispatchers.Main) { renderFootball(result, home, away) }
+                if (sport == "football") {
+                    val homeRaw = repo.getTeamLast(homeId)
+                    val awayRaw = repo.getTeamLast(awayId)
+                    val homeForm = buildTeamForm(homeRaw, homeId)
+                    val awayForm = buildTeamForm(awayRaw, awayId)
+                    val result = FootballEngine.analyze(homeForm, awayForm)
+                    
+                    withContext(Dispatchers.Main) {
+                        container.removeAllViews()
+                        renderFootball(result, homeForm, awayForm)
+                    }
                 } else {
                     withContext(Dispatchers.Main) {
-                        addCard("Análise NBA", "Selecione um jogador na aba Jogos para ver a projeção individual.")
+                        container.removeAllViews()
+                        addCard("Análise NBA", "O motor de projeção para NBA está sendo integrado. Por enquanto, use a aba Jogos para ver o placar real.")
                     }
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    addCard("Erro", e.message ?: "Não foi possível carregar a análise.")
+                    container.removeAllViews()
+                    addCard("Erro na análise", "Não foi possível obter os dados: ${e.message}\n\nVerifique sua conexão ou tente outro jogo.")
                 }
             }
         }
     }
 
     private fun renderFootball(r: FootballEngine.MatchProbabilities?, home: FootballEngine.TeamForm, away: FootballEngine.TeamForm) {
-        container.removeAllViews()
         if (r == null) {
             addCard("Dados insuficientes", "São necessários pelo menos 5 jogos recentes de cada equipe para gerar a projeção.")
             return
         }
-        addCard("Probabilidades da partida",
-            "Vitória mandante: ${pct(r.homeWin)}\n" +
+        addCard("Probabilidades da Partida",
+            "Vitória Mandante: ${pct(r.homeWin)}\n" +
             "Empate: ${pct(r.draw)}\n" +
-            "Vitória visitante: ${pct(r.awayWin)}")
-        addCard("Mercados de gols",
-            "Mais de 0.5: ${pct(r.over05)}\n" +
+            "Vitória Visitante: ${pct(r.awayWin)}")
+        
+        addCard("Mercados de Gols",
             "Mais de 1.5: ${pct(r.over15)}\n" +
             "Mais de 2.5: ${pct(r.over25)}\n" +
-            "Mais de 3.5: ${pct(r.over35)}\n" +
-            "Ambas marcam: ${pct(r.btts)}")
-        addCard("Gols esperados",
+            "Ambas Marcam: ${pct(r.btts)}")
+
+        addCard("Expectativa de Gols",
             "Mandante: ${fmt(r.expectedHomeGoals)}\n" +
             "Visitante: ${fmt(r.expectedAwayGoals)}")
-        addCard("Escanteios e cartões",
-            "Mais de 9.5 escanteios: ${pct(r.cornersOver95)}\n" +
-            "Mais de 4.5 cartões: ${pct(r.cardsOver45)}")
-        addCard("ENTENDA ESTA PROJEÇÃO",
-            "A projeção usa a força ofensiva e defensiva das duas equipes nos últimos jogos (${r.sampleHome} do mandante e ${r.sampleAway} do visitante). " +
-            "Os gols esperados são ${fmt(r.expectedHomeGoals)} para o mandante e ${fmt(r.expectedAwayGoals)} para o visitante, ajustados pelo desempenho em casa e fora. " +
-            "Quanto maior a amostra, mais confiável é o resultado. " +
-            (if (r.reliable) "Amostra considerada confiável (10+ jogos por equipe)." else "Atenção: amostra pequena — use como referência, não como certeza."))
+
+        addCard("Entenda a Projeção",
+            "Baseada nos últimos ${r.sampleHome} jogos do mandante e ${r.sampleAway} do visitante. " +
+            (if (r.reliable) "Amostra confiável." else "Atenção: amostra pequena."))
     }
 
     private fun buildTeamForm(raw: Map<String, Any>, teamId: Long): FootballEngine.TeamForm {
@@ -102,10 +111,16 @@ class AnalysisFragment : Fragment() {
             val hs = (em["homeScore"] as? Map<*, *>)?.get("current") as? Number ?: continue
             val as_ = (em["awayScore"] as? Map<*, *>)?.get("current") as? Number ?: continue
             val homeTeam = em["homeTeam"] as? Map<*, *> ?: continue
-            val homeTeamId = (homeTeam["id"] as? Number)?.toLong() ?: 0
-            val isHome = homeTeamId == teamId
+            val hId = (homeTeam["id"] as? Number)?.toLong() ?: 0
+            
+            val isHome = hId == teamId
             val h = hs.toInt(); val a = as_.toInt()
-            if (isHome) { gf += h; ga += a; hgf += h; hga += a } else { gf += a; ga += h; agf += a; aga += h }
+            
+            if (isHome) {
+                gf += h; ga += a; hgf += h; hga += a
+            } else {
+                gf += a; ga += h; agf += a; aga += h
+            }
             n++
         }
         return FootballEngine.TeamForm(
@@ -117,26 +132,27 @@ class AnalysisFragment : Fragment() {
     }
 
     private fun addCard(title: String, body: String) {
-        val card = LinearLayout(requireContext()).apply {
+        val context = context ?: return
+        val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xFF1E1E2E.toInt())
-            setPadding(32, 32, 32, 32)
+            setBackgroundResource(R.drawable.bg_card_dark)
+            setPadding(40, 40, 40, 40)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 0, 0, 24) }
+            ).apply { setMargins(0, 0, 0, 32) }
         }
-        val tvTitle = TextView(requireContext()).apply {
+        val tvTitle = TextView(context).apply {
             text = title
             setTextColor(0xFFFF9800.toInt())
-            textSize = 14f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            textSize = 15f
+            setTypeface(null, android.graphics.Typeface.BOLD)
         }
-        val tvBody = TextView(requireContext()).apply {
+        val tvBody = TextView(context).apply {
             text = body
             setTextColor(0xFFFFFFFF.toInt())
-            textSize = 13f
-            setPadding(0, 12, 0, 0)
+            textSize = 14f
+            setPadding(0, 16, 0, 0)
         }
         card.addView(tvTitle)
         card.addView(tvBody)
