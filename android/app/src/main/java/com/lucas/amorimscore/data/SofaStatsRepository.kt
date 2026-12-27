@@ -9,38 +9,50 @@ import java.util.concurrent.TimeUnit
 class SofaStatsRepository {
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
     private val BASE = "https://api.sofascore.com/api/v1"
+    private val UA = "SofaScore/25.1.0 (Android)"
 
-    private val UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+    // Jogos do dia
+    fun getFootballEvents(date: String): Map<String, Any> =
+        get("/sport/football/scheduled-events/$date")
 
-    fun getEvents(date: String): Map<String, Any> =
-        get("$BASE/sport/football/scheduled-events/$date")
+    fun getBasketballEvents(date: String): Map<String, Any> =
+        get("/sport/basketball/scheduled-events/$date")
 
-    fun getEvent(eventId: Long): Map<String, Any> =
-        get("$BASE/event/$eventId")
+    // Ao vivo
+    fun getLiveBasketball(): Map<String, Any> = get("/sport/basketball/events/live")
+    fun getLiveFootball(): Map<String, Any> = get("/sport/football/events/live")
 
-    fun getStatistics(eventId: Long): Map<String, Any> =
-        get("$BASE/event/$eventId/statistics")
+    // Partida
+    fun getEvent(eventId: Long): Map<String, Any> = get("/event/$eventId")
+    fun getStatistics(eventId: Long): Map<String, Any> = get("/event/$eventId/statistics")
+    fun getLineups(eventId: Long): Map<String, Any> = get("/event/$eventId/lineups")
+    fun getIncidents(eventId: Long): Map<String, Any> = get("/event/$eventId/incidents")
+    fun getH2H(eventId: Long): Map<String, Any> = get("/event/$eventId/h2h")
 
-    fun getLineups(eventId: Long): Map<String, Any> =
-        get("$BASE/event/$eventId/lineups")
+    // Time
+    fun getTeamLast(teamId: Long): Map<String, Any> = get("/team/$teamId/events/last/0")
+    fun getTeamNext(teamId: Long): Map<String, Any> = get("/team/$teamId/events/next/0")
 
-    fun getIncidents(eventId: Long): Map<String, Any> =
-        get("$BASE/event/$eventId/incidents")
+    // Classificação e busca
+    fun getStandings(tournamentId: Long, seasonId: Long): Map<String, Any> =
+        get("/unique-tournament/$tournamentId/season/$seasonId/standings/total")
 
-    fun getH2H(homeId: Long, awayId: Long): Map<String, Any> =
-        get("$BASE/team/$homeId/events/last/0")
+    fun search(term: String): Map<String, Any> =
+        get("/search/all?q=${java.net.URLEncoder.encode(term, "UTF-8")}")
 
-    private fun get(url: String): Map<String, Any> {
+    // Imagens
+    fun teamImageUrl(teamId: Long) = "$BASE/team/$teamId/image"
+    fun playerImageUrl(playerId: Long) = "$BASE/player/$playerId/image"
+
+    private fun get(path: String): Map<String, Any> {
         val req = Request.Builder()
-            .url(url)
+            .url(BASE + path)
             .header("User-Agent", UA)
-            .header("Accept", "application/json")
-            .header("Referer", "https://www.sofascore.com/")
             .build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
