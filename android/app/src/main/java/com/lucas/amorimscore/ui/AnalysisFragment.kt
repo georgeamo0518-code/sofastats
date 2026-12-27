@@ -47,8 +47,8 @@ class AnalysisFragment : Fragment() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 if (sport == "football" && homeId > 0 && awayId > 0) {
-                    val home = buildTeamForm(repo.getTeamLast(homeId))
-                    val away = buildTeamForm(repo.getTeamLast(awayId))
+                    val home = buildTeamForm(repo.getTeamLast(homeId), homeId)
+                    val away = buildTeamForm(repo.getTeamLast(awayId), awayId)
                     val result = FootballEngine.analyze(home, away)
                     withContext(Dispatchers.Main) { renderFootball(result, home, away) }
                 } else {
@@ -93,7 +93,7 @@ class AnalysisFragment : Fragment() {
             (if (r.reliable) "Amostra considerada confiável (10+ jogos por equipe)." else "Atenção: amostra pequena — use como referência, não como certeza."))
     }
 
-    private fun buildTeamForm(raw: Map<String, Any>): FootballEngine.TeamForm {
+    private fun buildTeamForm(raw: Map<String, Any>, teamId: Long): FootballEngine.TeamForm {
         val events = (raw["events"] as? List<*>) ?: emptyList<Any>()
         var gf = 0.0; var ga = 0.0; var hgf = 0.0; var hga = 0.0; var agf = 0.0; var aga = 0.0
         var n = 0
@@ -102,11 +102,8 @@ class AnalysisFragment : Fragment() {
             val hs = (em["homeScore"] as? Map<*, *>)?.get("current") as? Number ?: continue
             val as_ = (em["awayScore"] as? Map<*, *>)?.get("current") as? Number ?: continue
             val homeTeam = em["homeTeam"] as? Map<*, *> ?: continue
-            val awayTeam = em["awayTeam"] as? Map<*, *> ?: continue
             val homeTeamId = (homeTeam["id"] as? Number)?.toLong() ?: 0
-            val awayTeamId = (awayTeam["id"] as? Number)?.toLong() ?: 0
-            val teamId = homeTeamId
-            val isHome = homeTeamId == teamId && teamId > 0
+            val isHome = homeTeamId == teamId
             val h = hs.toInt(); val a = as_.toInt()
             if (isHome) { gf += h; ga += a; hgf += h; hga += a } else { gf += a; ga += h; agf += a; aga += h }
             n++
